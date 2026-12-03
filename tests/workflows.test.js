@@ -24,6 +24,29 @@ async function setup(context, useD1Photos = false) {
   return { env,database,login };
 }
 
+test('administrators can add staff with optional contact details', async context => {
+  const { env, login } = await setup(context);
+  const admin = await login('admin');
+  const warehouse = await login('warehouse');
+  const newAdmin = { login:'second-admin', name:'Second administrator', role:'admin', branch:'sa', password:accounts.admin.password };
+  await read(warehouse('accounts', newAdmin), 403);
+  const createdAdmin = await read(admin('accounts', newAdmin));
+  const secondAdmin = client(env);
+  await read(secondAdmin('login', newAdmin));
+  const technician = { ...newAdmin, login:'new-technician', name:'New technician', role:'technician', stores:['birq'] };
+  const createdTech = await read(secondAdmin('accounts', technician));
+  const { accounts:staff } = await read(admin('state'));
+  assert.equal(staff.find(row => row.id === createdAdmin.id).role, 'admin');
+  const tech = staff.find(row => row.id === createdTech.id);
+  assert.equal(tech.city, '');
+  assert.equal(tech.phone, '');
+  await read(admin('accounts/edit', { id:tech.id, city:'Riyadh', phone:'0501234567' }));
+  await read(admin('accounts/edit', { id:tech.id, city:'', phone:'' }));
+  const updated = (await read(admin('state'))).accounts.find(row => row.id === tech.id);
+  assert.equal(updated.city, '');
+  assert.equal(updated.phone, '');
+});
+
 test('administrator manages products and corrects or voids a posted installation atomically',async context=>{
   const { login,database }=await setup(context);
   const admin=await login('admin'), tech=await login('technician');

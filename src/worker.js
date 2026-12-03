@@ -50,8 +50,8 @@ function date(value) {
   return result;
 }
 
-function phone(value, required = false) {
-  const normalized = field(value, 35, required).replace(/[\s()+-]/g, '')
+function phone(value) {
+  const normalized = field(value, 35, false).replace(/[\s()+-]/g, '')
     .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
     .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776));
   if (normalized && !/^\d{7,16}$/.test(normalized)) fail('invalid_phone');
@@ -99,8 +99,8 @@ async function saveUser(db, data, bootstrap = false) {
   const password = typeof data.password === 'string' ? data.password : '';
   if (!roles.includes(role) || password.length === 0 || password.length > 128) fail('invalid_account');
   found(await one(db, 'SELECT id FROM branches WHERE id=?', branch));
-  const city = field(data.city, 100, role === 'technician');
-  const mobile = phone(data.phone, role === 'technician');
+  const city = field(data.city, 100, false);
+  const mobile = phone(data.phone);
   const userId = id();
   const stores = role === 'technician' && Array.isArray(data.stores) ? [...new Set(data.stores)] : [];
   if (role === 'technician' && (!stores.length || stores.length > 12)) fail('invalid_stores');
@@ -510,7 +510,7 @@ async function adminAction(db, env, user, path, data) {
     if (password.length > 128) fail('invalid_account');
     const salt = password ? id() : account.salt;
     await db.batch([
-      query(db, 'UPDATE users SET name=?,city=?,phone=?,active=?,salt=?,password=? WHERE id=?', field(data.name??account.name),field(data.city??account.city,100,account.role==='technician'),phone(data.phone??account.phone,account.role==='technician'), data.active === false ? 0 : 1,
+      query(db, 'UPDATE users SET name=?,city=?,phone=?,active=?,salt=?,password=? WHERE id=?', field(data.name??account.name),field(data.city??account.city,100,false),phone(data.phone??account.phone), data.active === false ? 0 : 1,
         salt, password ? await passwordHash(password,salt) : account.password, account.id),
       query(db, 'DELETE FROM sessions WHERE user_id=?', account.id)
     ]);

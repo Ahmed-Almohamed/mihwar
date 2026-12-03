@@ -6,7 +6,7 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;
 const n = value => `<bdi>${html(Number(value || 0).toLocaleString('en-US'))}</bdi>`;
 const money = (value, currency) => `<bdi>${html((Number(value || 0)/100).toLocaleString('en-US',{maximumFractionDigits:2}))} ${html(currency)}</bdi>`;
 const today = () => new Date().toLocaleDateString('sv-SE');
-const roles = { admin:'الإدارة والمحاسبة', warehouse:'أمين المستودع', technician:'فني تركيب', maintenance:'فني صيانة' };
+const roles = { admin:'مدير النظام (أدمن)', warehouse:'أمين المستودع', technician:'فني تركيب', maintenance:'فني صيانة' };
 const kind = { issue:'صرف عهدة', install:'تركيب', return:'مرتجع عهدة', count:'تسوية جرد', receive:'استلام صيانة', replacement:'بديل ضمان', repair_customer:'إعادة للعميل', repair_stock:'تسليم بديل للمستودع', repair_factory:'إرسال إلى الصين', reversal:'حركة عكسية' };
 const states = { pending:'بانتظار التأكيد', approved:'معتمد', rejected:'مرفوض', received:'قيد الصيانة', customer:'تم الإصلاح والإعادة', stock:'تم الإصلاح والتسليم للمستودع', factory:'أُرسل إلى الصين', cancelled:'ملغى' };
 const errors = {
@@ -435,12 +435,12 @@ function formFor(action,id) {
   if (action === 'reverse') modal('حذف الحركة بحركة عكسية','reverse',hidden(id)+area('سبب العكس','reason','required maxlength="500"'),'عكس الحركة');
   if (action === 'account') modal('حساب موظف جديد','accounts',entry('اسم الموظف','name','text','required')+
     entry('اسم الدخول','login','text','required dir="ltr" autocomplete="off"')+select('الصلاحية','role',Object.entries(roles))+
-    select('الفرع','branch',lookup(state.branches),'sa')+entry('المدينة (للفني)','city')+entry('الجوال (للفني)','phone','tel','dir="ltr"')+
+    select('الفرع','branch',lookup(state.branches),'sa')+entry('المدينة (اختياري)','city')+entry('الجوال (اختياري)','phone','tel','dir="ltr"')+
     entry('كلمة المرور','password','password','required dir="ltr" autocomplete="new-password"')+
-    `<fieldset class="wide"><legend>متاجر الفني</legend><div class="checks">${state.stores.map(row=>`<label data-branch="${row.branch}"><input name="stores" type="checkbox" value="${row.id}">${html(row.name)}</label>`).join('')}</div></fieldset>`);
+    `<fieldset class="wide" data-technician-stores hidden><legend>متاجر الفني</legend><div class="checks">${state.stores.map(row=>`<label data-branch="${row.branch}"><input name="stores" type="checkbox" value="${row.id}" disabled>${html(row.name)}</label>`).join('')}</div></fieldset>`);
   if (action === 'account-edit') {
     const account = state.accounts.find(row=>row.id===id);
-    modal(`حساب ${html(account.name)}`,'accounts/edit',hidden(id)+entry('الاسم','name','text',`required value="${html(account.name)}"`)+entry('المدينة','city','text',`value="${html(account.city)}"`)+entry('الجوال','phone','tel',`value="${html(account.phone)}"`)+select('الحالة','active',[['true','نشط'],['false','موقوف']],String(Boolean(account.active)))+
+    modal(`حساب ${html(account.name)}`,'accounts/edit',hidden(id)+entry('الاسم','name','text',`required value="${html(account.name)}"`)+entry('المدينة (اختياري)','city','text',`value="${html(account.city)}"`)+entry('الجوال (اختياري)','phone','tel',`dir="ltr" value="${html(account.phone)}"`)+select('الحالة','active',[['true','نشط'],['false','موقوف']],String(Boolean(account.active)))+
       entry('كلمة مرور جديدة (اختياري)','password','password','autocomplete="new-password" dir="ltr"'));
   }
   if (action === 'mapping') modal('ربط موقع مستودع مع أودو','odoo/map',
@@ -600,8 +600,10 @@ document.addEventListener('change', async event => {
   }
   const form = event.target.closest('[data-form="accounts"]');
   if (!form || !['branch','role'].includes(event.target.name)) return;
-  for (const checkbox of form.querySelectorAll('[data-branch] input')) {
-    checkbox.disabled = form.elements.role.value !== 'technician' || checkbox.closest('[data-branch]').dataset.branch !== form.elements.branch.value;
+  const stores = form.querySelector('[data-technician-stores]');
+  stores.hidden = form.elements.role.value !== 'technician';
+  for (const checkbox of stores.querySelectorAll('[data-branch] input')) {
+    checkbox.disabled = stores.hidden || checkbox.closest('[data-branch]').dataset.branch !== form.elements.branch.value;
     if (checkbox.disabled) checkbox.checked = false;
   }
 });

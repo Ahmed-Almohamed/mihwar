@@ -1,36 +1,60 @@
-# مِحور
+# Mihwar
 
-تطبيق عربي لإدارة عُهد فنيي التركيب، ومتابعة الصيانة والضمان والجرد في بيرق ومايكرو وزمرد والشاهين وفروع سوريا والعراق.
+Mihwar is an Arabic-first operations app for field installation teams, warehouses, and repair centers. It tracks who holds each device, which orders have been installed, and how stock changes across branches.
 
-## التجربة بلا إنترنت
+[Open Mihwar](https://mihwar.afaq-cloudflare.workers.dev) · [Build checks](https://github.com/Ahmed-Almohamed/mihwar/actions/workflows/check.yml)
 
-يتطلب Node.js 22.13 أو أحدث. نسخة التجربة لا تحتاج إلى حساب أو تثبيت حزم أو أي اتصال خارجي.
+## 🧭 What Mihwar handles
 
-- على ويندوز، فك الضغط وشغّل `start-offline.cmd`. افتح [127.0.0.1:8789](http://127.0.0.1:8789) بعد ظهور الرابط.
-- للتجربة من الجوال، أغلق مشغّل التجربة الأول وشغّل `start-mobile-offline.cmd`. صِل الجوال والكمبيوتر بشبكة الواي فاي نفسها، وافتح عنوان `Wi-Fi preview` المرتبط بشبكتك من شاشة التشغيل. استخدم البيانات التجريبية على شبكة تثق فيها. إذا كان الراوتر يعزل الأجهزة عن بعضها أو جدار حماية ويندوز يمنع الوصول، استخدم معاينة الكمبيوتر.
-- عند تشغيل مجلد جديد وفارغ، استخدم رمز التهيئة الظاهر في نافذة التشغيل لإنشاء أول حساب إداري. تشغيل مجلد قائم يستخدم الحسابات والبيانات المحفوظة فيه.
-- اختر صورة من الهاتف عند إضافة المنتج أو تعديله. يُصغّر التطبيق الصورة ويحفظ نسخة JPEG لتسهيل عرضها في المخزون ونماذج العمليات.
+| Workflow | What you can do |
+| --- | --- |
+| 📦 Inventory and custody | Issue stock to technicians, handle returns, and review stock counts before approval. |
+| 📷 Installations | Record a Salla order or customer phone number, an installation fee, and a photo. |
+| 🛠️ Repairs and warranty | Track repair outcomes and warranty replacements alongside their stock movements. |
+| 📊 Reporting | Review movements by branch or store, reconcile installations against Salla orders, and export reports to Excel. |
+| 👥 Staff accounts | Create administrator, warehouse, installation technician, and maintenance accounts. City and mobile number are optional. Installation technicians are assigned to one or more stores in their branch. |
+| 🔄 Odoo | Import the catalog and warehouse locations, then deliver inventory events through an ordered retry queue. |
 
-## GitHub وCloudflare
+## 💻 Run locally
 
-ارفع ملفات المشروع إلى مستودع GitHub خاص باسم `mihwar`، مع إبقاء بيانات التشغيل والصور والأسرار خارج المستودع. يحفظ D1 بيانات التطبيق وصور التركيبات، ويضغط التطبيق الصور الكبيرة قبل رفعها. افحص الكود عبر `npm ci` ثم `npm run check` و`npm run build`.
+The Windows offline preview requires Node.js 22.13 or later.
 
-1. من حساب Cloudflare المقصود، أنشئ D1 باسم `mihwar-db`. ضع معرّف D1 في `d1_databases[0].database_id` داخل `wrangler.jsonc`.
-2. طبّق المخطط عبر `npm run db:remote` بعد تسجيل الدخول إلى Wrangler. في أي تحديث يحتوي على migration جديدة، طبّقها قبل نشر الكود الذي يستخدمها.
-3. انشر Worker باسم `mihwar` عبر `npm run deploy`. في أول نشر، أضف `SETUP_TOKEN` عشوائياً قوياً عبر خيار Wrangler `--secrets-file` باستخدام ملف محلي خارج المستودع.
-4. افتح الرابط وأنشئ الحساب الإداري الأول من شاشة التهيئة. احذف السِر بعد التهيئة. أنشئ حسابات الموظفين من الإعدادات.
-5. اربط مواقع المستودع الرئيسي ومستودعات العُهد والصيانة والفروع في أودو. استورد الكتالوج، ثم جهّز الأرصدة الافتتاحية المحلية بجرد واعتماد. راجع معالجة التسويات الافتتاحية مع المحاسب قبل تفعيل الترحيل الفعلي في أودو.
+- Run `start-offline.cmd` and open [http://127.0.0.1:8789](http://127.0.0.1:8789). The offline launcher runs without an internet connection or installed npm dependencies.
+- For a mobile preview, stop the first launcher and run `start-mobile-offline.cmd`. Open the Wi-Fi preview URL on a phone connected to the same trusted network.
+- On a fresh local instance, use the setup token printed by the launcher to create the first administrator. Subsequent launches reuse the local database.
 
-## تكامل أودو
+Use Node.js 24 for the same toolchain as GitHub Actions.
 
-الموصل يستخدم JSON-2 على أودو 19 وصيغة استيراد الأحداث المستخدمة في «مدار». اضبط `ODOO_URL` و`ODOO_API_KEY` و`ODOO_COMPANY_ID` الخاصين بالبيئة المختارة. استخدم `ODOO_DATABASE` عند الحاجة إلى تحديد قاعدة أودو بالاسم. النموذج الافتراضي `x_madar_event` ويمكن تحديد نموذج متوافق عبر `ODOO_EVENT_MODEL`. سجلات «مِحور» تستخدم بادئة مستقلة للمعرّفات الخارجية وقيمة مُصدر مستقلة داخل أودو.
+```sh
+npm ci
+npm run check
+npm run build
+```
 
-- أعطِ حساب التكامل صلاحية قراءة `product.product` و`stock.warehouse` وكتابة نموذج سجل الأحداث. تحقّق من الحقول `x_name` و`x_kind` و`x_reference` و`x_source` و`x_actor` و`x_action` و`x_changed_at` و`x_deleted` و`x_company_id` و`x_payload` و`x_details` على البيئة المقصودة.
-- يشير `ODOO_WAREHOUSE_BRANCHES` إلى خرائط الفروع حسب معرّفات سجلات `stock.warehouse` في أودو، مثلاً `{"12":"sa","19":"sy","22":"iq"}`. تُستورد أسماء المستودعات ومواقعها الأساسية. من إعدادات مِحور اربط كل مستودع تشغيلي أو عهدة برقم سجل `stock.location` المقابل.
-- يُكتب سجل الحركة وأثرها المخزني وطابور أودو ضمن المعاملة نفسها. تحاول الخدمة الإرسال بعد الحفظ، ويعاود المجدول تشغيل الطابور كل دقيقتين. إذا فشل إرسال حركة أو كان موقعها غير مربوط، ينتظر ما بعدها للمحافظة على الترتيب. تظهر المحاولات والخطأ في الإعدادات.
-- تستخدم الحركة العكسية المرجع الأصلي ومعرّف حدث جديداً. إعادة إرسال الحدث نفسه تستخدم معرّفه الخارجي نفسه. تكلفة الإصلاح وأجر التركيب تُحفظ بقيمة صحيحة تساوي المبلغ مضروباً في 100، وتُرسل مع رمز عملة الحركة.
-- الترحيل من سجل الأحداث إلى مستندات المخزون والمحاسبة يعتمد على طريقة العمل المتفق عليها داخل أودو. هذا التطبيق يرسل سجل الأحداث المنظّم، واختباره مع نموذج أودو الفعلي مطلوب قبل تشغيل الترحيل.
+For local development with Wrangler, run `npm run db:local` followed by `npm run dev`.
 
-## مطابقة طلبات سلة
+## ☁️ Deploy to Cloudflare
 
-استورد أرقام الطلبات من الإعدادات، لكل متجر على حدة. تنسيق السطر `رقم الطلب,YYYY-MM-DD,1` إذا كان الطلب يحتاج تركيباً و`0` خلاف ذلك. يقارن التقرير أرقام طلبات المتجر مع التركيبات الفعّالة، ويعرض التركيبات التي تحمل جوالاً فقط في قائمة المطابقة اليدوية. الاستيراد في هذه النسخة يدوي.
+1. Create a D1 database named `mihwar-db` and set `d1_databases[0].database_id` in `wrangler.jsonc`.
+2. Sign in to Wrangler and run `npm run db:remote`. Apply new migrations before publishing code that uses them.
+3. On the first deployment, use `npm run deploy -- --secrets-file /path/to/secrets.json` with a strong random `SETUP_TOKEN` in the secrets file. Use `npm run deploy` for later updates.
+4. Open the Worker URL and create the first administrator. Remove the Cloudflare `SETUP_TOKEN` secret after setup, then manage staff under Settings.
+5. Keep production credentials, database files, and uploaded photos outside the repository.
+
+Cloudflare Workers serve the app and API. D1 stores operational data and installation photos. The browser compresses large installation photos before upload.
+
+## 🔗 Connect Odoo 19
+
+- Configure `ODOO_URL`, `ODOO_API_KEY`, and `ODOO_COMPANY_ID`. Set `ODOO_DATABASE` when the deployment needs an explicit database name.
+- The JSON-2 connector reads `product.product` and `stock.warehouse`. Grant it access to write the event model, which defaults to `x_madar_event` and can be set with `ODOO_EVENT_MODEL`.
+- Verify the event model fields `x_name`, `x_kind`, `x_reference`, `x_source`, `x_actor`, `x_action`, `x_changed_at`, `x_deleted`, `x_company_id`, `x_payload`, and `x_details`.
+- Map warehouse IDs to branch codes in `ODOO_WAREHOUSE_BRANCHES`, for example `{"12":"sa","19":"sy","22":"iq"}`. Map each operational warehouse and technician custody location to its Odoo `stock.location` ID in Mihwar.
+- Import the catalog and approve opening stock counts. Verify how Odoo will turn imported events into stock and accounting documents before enabling production posting.
+
+Mihwar saves the movement, stock changes, and outbox entry in one transaction. The outbox retries every two minutes and preserves event order. Retries retain the same external ID. Reversals keep the original reference and receive a new event ID. Installation fees and repair costs are sent in minor currency units with their currency code.
+
+## 🧾 Reconcile Salla orders
+
+Import orders manually in Settings, one store at a time. Use one line per order in the format `order_number,YYYY-MM-DD,1`. Use `1` for orders that need installation and `0` for other orders.
+
+The installation report matches active installations against the imported orders. Records entered with a phone number only appear in the manual reconciliation list.

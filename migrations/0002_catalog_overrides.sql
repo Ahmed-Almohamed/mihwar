@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS product_overrides(id INTEGER PRIMARY KEY REFERENCES products,original_sku TEXT NOT NULL);

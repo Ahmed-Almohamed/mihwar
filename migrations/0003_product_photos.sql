@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS product_photos(product INTEGER PRIMARY KEY REFERENCES products(id),jpeg TEXT NOT NULL);

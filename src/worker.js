@@ -198,7 +198,8 @@ async function inventoryAction(env, user, path, data) {
     const mobile = phone(data.phone);
     if (!order && !mobile) fail('order_or_phone');
     const photo = data.photo;
-    if (!photo || typeof photo.arrayBuffer !== 'function' || !photo.size || photo.size > 5_000_000) fail('invalid_photo');
+    const maxPhotoSize = env.PHOTOS ? 5_000_000 : 1_500_000;
+    if (!photo || typeof photo.arrayBuffer !== 'function' || !photo.size || photo.size > maxPhotoSize) fail('invalid_photo');
     const content = new Uint8Array(await photo.arrayBuffer());
     const signature = [255,216,255].every((byte, index) => content[index] === byte);
     const png = [137,80,78,71,13,10,26,10].every((byte, index) => content[index] === byte);
@@ -209,6 +210,11 @@ async function inventoryAction(env, user, path, data) {
     const event = { kind: 'install', branch: store.branch, technician: tech.id, store: store.id,
       product: (await product(db, data.product)).id, quantity: number(data.quantity), source: tech.custody, attachment,
       details: { order, phone: mobile, fee: number(data.fee, 0, 1e12) } };
+    if (!env.PHOTOS) {
+      return movement(db, user, event, [
+        query(db, 'INSERT INTO installation_photos(attachment, mime, content) VALUES(?,?,?)', attachment, mime, content)
+      ]);
+    }
     let uploaded = false;
     try {
       return await movement(db, user, event, [], async () => {
@@ -582,9 +588,13 @@ async function api(request, env, ctx, url) {
       return json(await integrationStatus(env));
     }
     if (path.startsWith('photo/')) {
-      const event = found(await one(db, 'SELECT branch,technician FROM movements WHERE attachment=?', path.slice(6)));
+      const attachment = path.slice(6);
+      const event = found(await one(db, 'SELECT technician FROM movements WHERE attachment=?', attachment));
       if (user.role !== 'admin' && (user.role !== 'technician' || event.technician !== user.id)) fail('forbidden', 403);
-      const object = found(await env.PHOTOS.get(path.slice(6)));
+      const photo = await one(db, 'SELECT mime,content FROM installation_photos WHERE attachment=?', attachment);
+      const object = photo
+        ? { body: new Uint8Array(photo.content), httpMetadata: { contentType: photo.mime } }
+        : found(await env.PHOTOS?.get(attachment));
       return new Response(object.body, { headers: { 'Content-Type': object.httpMetadata.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     }
   }

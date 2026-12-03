@@ -37,6 +37,7 @@ export function createEnvironment(dataDirectory = null) {
   }
   database.exec(readFileSync(resolve(root,'migrations','0002_catalog_overrides.sql'),'utf8'));
   database.exec(readFileSync(resolve(root,'migrations','0003_product_photos.sql'),'utf8'));
+  database.exec(readFileSync(resolve(root,'migrations','0004_installation_photos.sql'),'utf8'));
   const db = {
     prepare: sql => statement(database,sql),
     async batch(statements) {

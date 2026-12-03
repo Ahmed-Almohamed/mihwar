@@ -11,9 +11,10 @@ async function read(responsePromise, status = 200) {
   return json;
 }
 
-async function setup(context) {
+async function setup(context, useD1Photos = false) {
   const { env,database } = createEnvironment();
   context.after(() => database.close());
+  if (useD1Photos) delete env.PHOTOS;
   await seed(env,database);
   const login = async role => {
     const call = client(env);
@@ -49,7 +50,7 @@ test('administrator manages products and corrects or voids a posted installation
 });
 
 test('only the assigned technician accesses custody, submits installation and reads its photo',async context=>{
-  const { login,database } = await setup(context);
+  const { login,database } = await setup(context, true);
   const tech = await login('technician');
   const admin = await login('admin');
   const warehouse = await login('warehouse');
@@ -63,9 +64,15 @@ test('only the assigned technician accesses custody, submits installation and re
   const { id } = await read(tech('install',photoForm(data)),201);
   const row = database.prepare('SELECT * FROM movements WHERE id=?').get(id);
   assert.equal(database.prepare('SELECT quantity FROM stock WHERE warehouse=? AND product=1').get(row.source).quantity,5);
-  assert.equal((await tech('photo/'+row.attachment)).headers.get('content-type'),'image/png');
+  const photo = await tech('photo/'+row.attachment);
+  assert.equal(photo.headers.get('content-type'),'image/png');
+  const stored = database.prepare('SELECT content FROM installation_photos WHERE attachment=?').get(row.attachment);
+  assert.deepEqual(new Uint8Array(await photo.arrayBuffer()), stored.content);
   await read(warehouse('photo/'+row.attachment),403);
+  const photoCount = database.prepare('SELECT count(*) n FROM installation_photos');
+  const beforeFailedInstall = photoCount.get().n;
   assert.equal((await read(tech('install',photoForm({ ...data,quantity:6 })),409)).error,'insufficient_stock');
+  assert.equal(photoCount.get().n, beforeFailedInstall);
   const audited = await read(admin('report?kind=install'));
   assert.equal(audited.totals[0].amount,26400);
   assert.ok(audited.unlinked.some(item=>item.id===id));

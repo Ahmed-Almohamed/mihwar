@@ -20,7 +20,7 @@ const errors = {
   already_processed:'تم تنفيذ الإجراء سابقاً.', duplicate:'السجل موجود أو الحركة معكوسة مسبقاً.',
   invalid_transition:'هذا الإجراء غير متاح للحالة الحالية.', invalid_stores:'اختر متجراً واحداً على الأقل ضمن فرع الفني.',
   inactive_account:'حساب الفني موقوف.', invalid_date:'التاريخ غير صالح.', invalid_phone:'رقم الجوال غير صالح.',
-  order_or_phone:'أدخل رقم طلب سلة أو جوال العميل.', invalid_photo:'ارفع صورة JPG أو PNG أو WebP بحد أقصى 5 ميغابايت.',
+  order_or_phone:'أدخل رقم طلب سلة أو جوال العميل.', invalid_photo:'اختر صورة JPG أو PNG أو WebP أصغر حجماً.',
   out_of_warranty:'تاريخ الطلب خارج فترة الضمان المحددة بسنتين.', mapping_in_use:'معرّف الموقع مرتبط بسجل مستخدم.',
   odoo_not_configured:'ربط أودو غير مفعّل.', odoo_location_unmapped:'اربط مستودعات الحركة بمواقعها في أودو.',
   odoo_import_rejected:'أودو رفض السجل.', odoo_connection_failed:'تعذّر الاتصال بأودو.', odoo_duplicate_sku:'يوجد SKU مكرر في أودو.',
@@ -120,12 +120,12 @@ const credit = '<footer class="credit"><a dir="ltr" lang="en" href="https://gith
 function thumbnail(product) {
   return product?.has_photo ? `<img class="product-thumb" loading="lazy" src="/api/product-photo/${Number(product.id)}" alt="">` : '';
 }
-async function encodeImage(file) {
+async function encodeImage(file, maxEdge = 620) {
   if (!file.type.startsWith('image/') || file.size>16000000) throw Error('invalid_photo');
   const url=URL.createObjectURL(file);
   try {
     const img=new Image(); img.src=url; await img.decode();
-    const scale=Math.min(1,620/Math.max(img.width,img.height));
+    const scale=Math.min(1,maxEdge/Math.max(img.width,img.height));
     const canvas=document.createElement('canvas');
     canvas.width=Math.max(1,Math.round(img.width*scale)); canvas.height=Math.max(1,Math.round(img.height*scale));
     const ctx=canvas.getContext('2d'); ctx.fillStyle='white'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.drawImage(img,0,0,canvas.width,canvas.height);
@@ -558,7 +558,15 @@ document.addEventListener('submit', async event => {
     if (path === 'accounts') values.stores = data.getAll('stores');
     if (path === 'accounts/edit') values.active = values.active === 'true';
     if (path === 'records/edit' && values.fee !== undefined) values.fee=Math.round(Number(values.fee)*100);
-    if (path === 'install') data.set('fee',Math.round(Number(values.fee)*100));
+    if (path === 'install') {
+      data.set('fee',Math.round(Number(values.fee)*100));
+      const photo = data.get('photo');
+      if (photo?.size > 350_000) {
+        const jpeg = await encodeImage(photo, 1280);
+        const bytes = Uint8Array.from(atob(jpeg), character => character.charCodeAt(0));
+        data.set('photo', new Blob([bytes], { type: 'image/jpeg' }), 'installation.jpg');
+      }
+    }
     if (path === 'repairs/finish') values.cost = Math.round(Number(values.cost)*100);
     if (path === 'orders') {
       values.rows = values.lines.trim().split(/\r?\n/).filter(line=>line.trim()).map(line => {

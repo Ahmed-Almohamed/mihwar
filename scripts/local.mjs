@@ -38,6 +38,13 @@ export function createEnvironment(dataDirectory = null) {
   database.exec(readFileSync(resolve(root,'migrations','0002_catalog_overrides.sql'),'utf8'));
   database.exec(readFileSync(resolve(root,'migrations','0003_product_photos.sql'),'utf8'));
   database.exec(readFileSync(resolve(root,'migrations','0004_installation_photos.sql'),'utf8'));
+  database.exec('BEGIN IMMEDIATE');
+  try {
+    if (!database.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='manages_stock'").get()) {
+      database.exec(readFileSync(resolve(root,'migrations','0005_technician_warehouse.sql'),'utf8'));
+    }
+    database.exec('COMMIT');
+  } catch (error) { database.exec('ROLLBACK'); throw error; }
   const db = {
     prepare: sql => statement(database,sql),
     async batch(statements) {

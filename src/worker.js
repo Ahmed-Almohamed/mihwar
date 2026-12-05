@@ -85,7 +85,7 @@ async function userFor(request, db) {
   const token = /(?:^|;\s*)mihwar=([\da-f]{64})(?:;|$)/.exec(request.headers.get('Cookie') || '')?.[1];
   if (!token) fail('unauthorized', 401);
   const hash = await digest(token);
-  const user = await one(db, `SELECT u.id,u.name,u.login,u.role,u.branch FROM users u JOIN sessions s ON s.user_id=u.id
+  const user = await one(db, `SELECT u.id,u.name,u.login,u.role,u.branch,u.manages_stock FROM users u JOIN sessions s ON s.user_id=u.id
     WHERE s.token=? AND s.expires>? AND u.active=1`, hash, now());
   if (!user) fail('unauthorized', 401);
   return { user, hash };
@@ -107,9 +107,10 @@ async function saveUser(db, data, bootstrap = false) {
   for (const store of stores) found(await one(db, 'SELECT id FROM stores WHERE id=? AND branch=?', field(store), branch));
   const salt = id();
   const hash = await passwordHash(password, salt);
-  const values = [userId, login, name, role, branch, city, mobile, salt, hash];
-  const statements = [query(db, `INSERT INTO users(id,login,name,role,branch,city,phone,salt,password)
-    SELECT ?,?,?,?,?,?,?,?,?${bootstrap ? ' WHERE NOT EXISTS (SELECT 1 FROM users)' : ''}`, ...values)];
+  const managesStock = role === 'technician' && data.managesStock === true;
+  const values = [userId, login, name, role, branch, city, mobile, salt, hash, Number(managesStock)];
+  const statements = [query(db, `INSERT INTO users(id,login,name,role,branch,city,phone,salt,password,manages_stock)
+    SELECT ?,?,?,?,?,?,?,?,?,?${bootstrap ? ' WHERE NOT EXISTS (SELECT 1 FROM users)' : ''}`, ...values)];
   if (role === 'technician') statements.push(
     query(db, "INSERT INTO warehouses(id,name,branch,kind,owner) VALUES(?,?,?,'custody',?)", `tech-${userId}`, `عهدة ${name}`, branch, userId),
     ...stores.map(store => query(db, 'INSERT INTO user_stores(user_id,store) VALUES(?,?)', userId, store))
@@ -183,11 +184,12 @@ async function movement(db, user, event, statements = [], beforeWrite) {
 async function inventoryAction(env, user, path, data) {
   const db = env.DB;
   if (path === 'issue') {
-    allow(user, 'admin', 'warehouse');
+    if (!user.manages_stock) allow(user, 'admin', 'warehouse');
     const tech = await technician(db, data.technician, user);
     if (!await one(db, 'SELECT id FROM users WHERE id=? AND active=1', tech.id)) fail('inactive_account');
-    const source = await branchWarehouse(db, tech.branch);
-    return movement(db, user, { kind: 'issue', branch: tech.branch, technician: tech.id, source: source.id, destination: tech.custody,
+    if (user.manages_stock && tech.id === user.id) fail('invalid_input');
+    const source = user.manages_stock ? (await technician(db, user.id, user)).custody : (await branchWarehouse(db, tech.branch)).id;
+    return movement(db, user, { kind: 'issue', branch: tech.branch, technician: tech.id, source, destination: tech.custody,
       product: (await product(db, data.product)).id, quantity: number(data.quantity), details: { shipment: field(data.shipment) } });
   }
   if (path === 'install') {
@@ -249,9 +251,10 @@ async function inventoryAction(env, user, path, data) {
     ]);
   }
   if (path === 'counts') {
-    allow(user, 'admin', 'warehouse');
+    if (!user.manages_stock) allow(user, 'admin', 'warehouse');
     const w = await warehouse(db, data.warehouse);
     within(user, w.branch);
+    if (user.manages_stock && w.owner !== user.id) fail('forbidden', 403);
     const item = await product(db, data.product, false);
     const reference = id();
     await query(db, `INSERT INTO counts(id,warehouse,product,expected,actual,created_by)
@@ -368,14 +371,16 @@ async function state(db, user) {
     FROM stock s JOIN warehouses w ON w.id=s.warehouse JOIN products p ON p.id=s.product JOIN branches b ON b.id=w.branch
     WHERE ${warehouseScope} AND s.quantity>0 ORDER BY w.name,p.name`, ...scope);
   const products = await all(db, 'SELECT id,sku,name,active,EXISTS(SELECT 1 FROM product_photos WHERE product=products.id) has_photo FROM products ORDER BY name');
-  const technicians = ['admin','warehouse'].includes(user.role) ? await all(db, `SELECT u.id,u.name,u.city,u.phone,u.active,u.branch,w.id custody,
+  const technicians = user.manages_stock ? await all(db, `SELECT u.id,u.name FROM users u
+    JOIN warehouses w ON w.owner=u.id WHERE u.role='technician' AND u.active=1 AND u.branch=? AND u.id<>? ORDER BY u.name`, user.branch, user.id) :
+    ['admin','warehouse'].includes(user.role) ? await all(db, `SELECT u.id,u.name,u.city,u.phone,u.active,u.branch,u.manages_stock,w.id custody,
     (SELECT group_concat(s.name,'، ') FROM user_stores a JOIN stores s ON s.id=a.store WHERE a.user_id=u.id) store_names
     FROM users u JOIN warehouses w ON w.owner=u.id WHERE u.role='technician' ${admin ? '' : 'AND u.branch=?'} ORDER BY u.name`, ...scope) : [];
-  const accounts = admin ? await all(db, 'SELECT id,login,name,role,branch,active,city,phone FROM users ORDER BY name') : [];
+  const accounts = admin ? await all(db, 'SELECT id,login,name,role,branch,active,city,phone,manages_stock FROM users ORDER BY name') : [];
   const returns = user.role === 'maintenance' ? [] : await all(db, `SELECT r.*,u.name technician_name,p.name product_name,p.sku
     FROM returns r JOIN users u ON u.id=r.technician JOIN products p ON p.id=r.product
     ${admin ? '' : tech ? 'WHERE r.technician=?' : 'WHERE r.branch=?'} ORDER BY r.created_at DESC`, ...scope);
-  const counts = ['admin','warehouse'].includes(user.role) ? await all(db, `SELECT c.*,w.name warehouse_name,p.name product_name,p.sku
+  const counts = user.manages_stock || ['admin','warehouse'].includes(user.role) ? await all(db, `SELECT c.*,w.name warehouse_name,p.name product_name,p.sku
     FROM counts c JOIN warehouses w ON w.id=c.warehouse JOIN products p ON p.id=c.product
     WHERE ${warehouseScope} ORDER BY c.created_at DESC`, ...scope) : [];
   const repairs = ['admin','maintenance'].includes(user.role) ? await all(db, `SELECT r.*,p.name product_name,s.name store_name,b.currency
@@ -395,6 +400,10 @@ async function report(db, user, url) {
   const scope = user.role === 'admin' ? '1=1' : user.role === 'technician' ? 'm.technician=?' : 'm.branch=?';
   const args = user.role === 'admin' ? [] : [user.role === 'technician' ? user.id : user.branch];
   const clauses = [scope];
+  if (user.manages_stock) {
+    clauses[0] = '(m.technician=? OR EXISTS (SELECT 1 FROM warehouses w WHERE w.owner=? AND w.id IN (m.source,m.destination)))';
+    args.push(user.id);
+  }
   if (user.role === 'maintenance') clauses.push("(m.kind IN ('receive','replacement','repair_customer','repair_stock','repair_factory') OR (m.kind='reversal' AND json_type(m.details,'$.originalDetails.repairId') IS NOT NULL))");
   if (from) { clauses.push("m.created_at>=datetime(?,'-3 hours')"); args.push(date(from)); }
   if (to) { clauses.push("m.created_at<=datetime(?,'-3 hours')"); args.push(`${date(to)} 23:59:59`); }
@@ -509,9 +518,11 @@ async function adminAction(db, env, user, path, data) {
     const password = typeof data.password === 'string' ? data.password : '';
     if (password.length > 128) fail('invalid_account');
     const salt = password ? id() : account.salt;
+    const managesStock = data.managesStock === undefined ? account.manages_stock :
+      Number(account.role === 'technician' && data.managesStock === true);
     await db.batch([
-      query(db, 'UPDATE users SET name=?,city=?,phone=?,active=?,salt=?,password=? WHERE id=?', field(data.name??account.name),field(data.city??account.city,100,false),phone(data.phone??account.phone), data.active === false ? 0 : 1,
-        salt, password ? await passwordHash(password,salt) : account.password, account.id),
+      query(db, 'UPDATE users SET name=?,city=?,phone=?,active=?,salt=?,password=?,manages_stock=? WHERE id=?', field(data.name??account.name),field(data.city??account.city,100,false),phone(data.phone??account.phone), data.active === false ? 0 : 1,
+        salt, password ? await passwordHash(password,salt) : account.password, managesStock, account.id),
       query(db, 'DELETE FROM sessions WHERE user_id=?', account.id)
     ]);
     return { ok: true };

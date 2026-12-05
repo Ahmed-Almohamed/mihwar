@@ -12,7 +12,7 @@ Mihwar is an Arabic-first operations app for field installation teams, warehouse
 | 📷 Installations | Record a Salla order or customer phone number, an installation fee, and a photo. |
 | 🛠️ Repairs and warranty | Track repair outcomes and warranty replacements alongside their stock movements. |
 | 📊 Reporting | Review movements by branch or store, reconcile installations against Salla orders, and export reports to Excel. |
-| 👥 Staff accounts | Create administrator, warehouse, installation technician, and maintenance accounts. City and mobile number are optional. Installation technicians are assigned to one or more stores in their branch. |
+| 👥 Staff accounts | Create administrator, warehouse, installation technician, and maintenance accounts. City and mobile number are optional. Installation technicians are assigned to one or more stores in their branch. They can also be allowed to issue devices from their own stock and submit counts for approval. |
 | 🔄 Odoo | Import the catalog and warehouse locations, then deliver inventory events through an ordered retry queue. |
 
 ## 💻 Run locally

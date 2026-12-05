@@ -72,6 +72,40 @@ test('administrator manages products and corrects or voids a posted installation
   assert.equal(database.prepare('SELECT quantity FROM stock WHERE warehouse=? AND product=1').get(technicians[0].custody).quantity,7);
 });
 
+test('technician warehouse issues from its own stock and submits its own counts', async context => {
+  const { env, login } = await setup(context);
+  const admin = await login('admin');
+  const regular = await login('technician');
+  const profile = { ...accounts.technician, login:'mobile-warehouse', name:'Mobile warehouse', managesStock:true };
+  const holder = await read(admin('accounts', profile));
+  const outside = await read(admin('accounts', { ...profile, login:'other-branch', branch:'sy', stores:['syria'] }));
+  const mobile = client(env);
+  await read(mobile('login', profile));
+  const [{ id:recipient }] = (await read(mobile('state'))).technicians;
+  const transfer = { technician:recipient, product:1, quantity:2, shipment:'FIELD-01' };
+  const { warehouses:[{ id:own }] } = await read(mobile('state'));
+  await read(regular('issue', transfer), 403);
+  await read(mobile('issue', transfer), 409);
+  await read(admin('issue', { ...transfer, technician:holder.id, quantity:4 }), 201);
+  await read(mobile('issue', { ...transfer, technician:outside.id }), 403);
+  await read(mobile('issue', { ...transfer, technician:holder.id }), 400);
+  const sent = await read(mobile('issue', transfer), 201);
+  assert.equal((await read(mobile('state'))).stock[0].quantity, 2);
+  assert.equal((await read(regular('state'))).stock.find(row => row.product === 1).quantity, 9);
+  assert.equal((await read(mobile('report'))).movements.find(row => row.id === sent.id).source, own);
+  await read(mobile('install', photoForm({ store:'birq', product:1, quantity:1, fee:0, order:'FIELD-02' })), 201);
+  await read(mobile('counts', { warehouse:'sa-main', product:1, actual:1 }), 403);
+  const count = await read(mobile('counts', { warehouse:own, product:1, actual:3 }), 201);
+  await read(mobile('counts/approve', count), 403);
+  await read(admin('counts/approve', count), 201);
+  await read(admin('accounts/edit', { id:holder.id, managesStock:false }));
+  await read(mobile('login', profile));
+  const disabled = await read(mobile('state'));
+  assert.equal(disabled.user.manages_stock, 0);
+  assert.equal(disabled.stock[0].quantity, 3);
+  await read(mobile('issue', transfer), 403);
+});
+
 test('only the assigned technician accesses custody, submits installation and reads its photo',async context=>{
   const { login,database } = await setup(context, true);
   const tech = await login('technician');

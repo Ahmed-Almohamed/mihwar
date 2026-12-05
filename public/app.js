@@ -92,6 +92,9 @@ const empty = text => `<div class="empty">${text}</div>`;
 const panel = (title, body, action = '') => `<section class="panel"><div class="panel-title"><h2>${title}</h2>${action}</div>${body}</section>`;
 const header = (title, description, action = '') => `<header class="page-head"><div><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</div>${action}</header>`;
 const getRole = () => state.user.role;
+const canIssue = () => state.user.manages_stock || ['admin','warehouse'].includes(getRole());
+const visibleTabs = () => state.user.manages_stock ?
+  [...tabRoles.technician.slice(0,-1), 'counts', 'reports'] : tabRoles[getRole()];
 const branch = id => state.branches.find(row => row.id === id)?.name || id;
 const eventDate = value => {
   const parsed = new Date(value.replace(' ','T')+'Z');
@@ -107,7 +110,7 @@ const lookup = (rows, title = row => row.name) => rows.map(row => [row.id,title(
 const products = (active = true) => lookup(state.products.filter(row => !active || row.active), row => `${row.name} · ${row.sku}`);
 const ownedProducts = (active = true) => products(active).filter(([id]) => state.stock.some(row => row.product === id));
 const stores = () => lookup(state.stores);
-const has = key => key === 'account' || tabRoles[getRole()].includes(key);
+const has = key => key === 'account' || visibleTabs().includes(key);
 
 function table(labels, rows, message = 'لا يوجد حالياً.') {
   if (!rows.length) return empty(message);
@@ -155,6 +158,7 @@ function dashboard() {
   const actions = role === 'technician' ? [['تسجيل تركيب','install','installs'],['طلب مرتجع','return','returns']] :
     role === 'maintenance' ? [['استلام جهاز','receive','receive'],['متابعة الصيانة','repairs','repairs']] :
     [['صرف عهدة','issue','issue'],['تسجيل جرد','count','counts']];
+  if (state.user.manages_stock) actions.push(['صرف من مستودعي','issue','issue'],['تسجيل جرد','count','counts']);
   const metrics = role === 'maintenance' ? [['قيد الصيانة',openRepairs,'repairs'],['أُرسلت للصين',state.repairs.filter(r=>r.state==='factory').length,'factory'],['مكتملة',state.repairs.filter(r=>['customer','stock'].includes(r.state)).length,'done']] :
     [[role === 'technician' ? 'قطع بعهدتي' : 'قطع بالمخزون',total,'stock'],['مرتجعات معلّقة',pendingReturns,'returns'],role === 'technician' ? ['متاجري',state.stores.length,'store'] : role === 'admin' ? ['قيد الصيانة',openRepairs,'repairs'] : ['جرد بانتظار الاعتماد',pendingCounts,'counts']];
   return `<section class="hero"><div class="hero-copy">
@@ -163,7 +167,7 @@ function dashboard() {
     <div class="hero-actions">${actions.map(([label,action,symbol]) => `<button class="feature" data-action="${action === 'repairs' ? 'nav' : action}" data-id="${action}">${icon(symbol)}<span>${label}</span></button>`).join('')}</div>
     </section><section class="metrics" aria-label="ملخص">${metrics.map(([label,value,symbol]) => `<article class="metric"><div class="metric-label">${icon(symbol)}${label}</div><strong>${n(value)}</strong></article>`).join('')}</section>
     <div class="grid">${panel('آخر الحركات',movementTable((report.movements || []).slice(0,5),true),button('عرض السجل','nav','quiet','reports'))}
-    ${panel('الوصول السريع',`<div class="quick-list">${tabRoles[role].filter(key => key !=='home' && key!=='admin').slice(0,4).map(key => `<button class="quick" data-action="nav" data-id="${key}">${icon(tabs[key][1])}${tabs[key][0]}</button>`).join('')}</div>`)}</div>`;
+    ${panel('الوصول السريع',`<div class="quick-list">${visibleTabs().filter(key => key !=='home' && key!=='admin').slice(0,4).map(key => `<button class="quick" data-action="nav" data-id="${key}">${icon(tabs[key][1])}${tabs[key][0]}</button>`).join('')}</div>`)}</div>`;
 }
 
 function movementTable(rows, compact = false) {
@@ -176,12 +180,12 @@ function movementTable(rows, compact = false) {
 }
 
 function stockPage() {
-  return header(getRole() === 'technician' ? 'عُهدتي' : 'العُهد والمخزون','',
-    ['admin','warehouse'].includes(getRole()) ? button('صرف عهدة','issue') : '') +
+  return header(state.user.manages_stock ? 'مستودعي' : getRole() === 'technician' ? 'عُهدتي' : 'العُهد والمخزون','',
+    canIssue() ? button(state.user.manages_stock ? 'صرف من مستودعي' : 'صرف عهدة','issue') : '') +
     filterForm(page)+panel('حركات المخزون خلال الفترة',movementTable(report.movements || [])+paging())+panel('الأرصدة الحالية',table(['المستودع','المنتج','SKU','الكمية'],state.stock.map(row => [
       html(row.warehouse_name), thumbnail(state.products.find(p=>p.id===row.product))+html(row.product_name), dateOnly(row.sku), n(row.quantity)
     ]),'لا يوجد حالياً.')) +
-    (state.technicians.length ? panel('الفنيون',table(['الاسم','المدينة','الجوال','المتاجر','الفرع'],state.technicians.map(row => [
+    (getRole() !== 'technician' && state.technicians.length ? panel('الفنيون',table(['الاسم','المدينة','الجوال','المتاجر','الفرع'],state.technicians.map(row => [
       html(row.name),html(row.city),dateOnly(row.phone),html(row.store_names),html(branch(row.branch))
     ]))) : '');
 }
@@ -299,7 +303,7 @@ function adminPage() {
   const info = odoo || {};
   return header('الإعدادات','',button('تصدير Excel','excel','quiet')) +
     panel('حسابات الموظفين',table(['الموظف','الدخول','الصلاحية','الفرع','الحالة','إجراء'],state.accounts.map(row => [
-      html(row.name),dateOnly(row.login),html(roles[row.role]),html(branch(row.branch)),status(row.active ? 'نشط' : 'موقوف',row.active ? 'success' : 'neutral'),
+      html(row.name),dateOnly(row.login),html(row.manages_stock ? 'فني تركيب + مستودع' : roles[row.role]),html(branch(row.branch)),status(row.active ? 'نشط' : 'موقوف',row.active ? 'success' : 'neutral'),
       button('إدارة','account-edit','secondary',row.id)
     ])),button('حساب جديد','account')) +
     panel('ربط أودو',`<div class="action-row">${status(info.configured ? 'الإعدادات موجودة' : 'الربط غير مفعّل',info.configured ? 'success' : 'neutral')}
@@ -328,7 +332,7 @@ function accountPage() {
 }
 
 function render() {
-  const keys = tabRoles[getRole()];
+  const keys = visibleTabs();
   if (!has(page)) page = 'home';
   const body = { account:accountPage,home:dashboard,stock:stockPage,installs:reportsPage,reports:reportsPage,returns:returnsPage,counts:countsPage,repairs:repairsPage,admin:adminPage }[page]();
   const primary = keys.length > 5 ? keys.slice(0,4) : keys;
@@ -381,6 +385,9 @@ const hidden = value => `<input type="hidden" name="id" value="${html(value)}">`
 const qty = (key = 'quantity', label = 'الكمية', min = 1) => entry(label,key,'number',`required min="${min}" max="100000000" inputmode="numeric"`);
 const price = (key,label) => entry(label,key,'number','required min="0" max="10000000000" step="0.01" inputmode="decimal" value="0"');
 const productSelect = (list = products()) => select('المنتج','product',list)+'<div data-product-preview hidden></div>';
+const technicianWarehouseField = (checked = false, hidden = false) => `<fieldset class="wide" data-technician-warehouse ${hidden ? 'hidden disabled' : ''}>
+  <legend>مستودع الفني</legend><div class="checks"><label><input name="managesStock" type="checkbox" ${checked ? 'checked' : ''}>الفني يدير مخزونه كمستودع</label></div>
+  <small>يمكنه صرف الأجهزة من رصيده لفنيي الفرع ورفع جرد مستودعه للاعتماد.</small></fieldset>`;
 const summaryRows = rows => `<div class="detail-list">${rows.map(([key,val]) => `<div class="detail-item"><span>${key}</span><span>${val}</span></div>`).join('')}</div>`;
 
 function formFor(action,id) {
@@ -407,14 +414,19 @@ function formFor(action,id) {
       (row.kind==='install'?input('رقم الطلب','order',d.order)+input('الجوال','phone',d.phone)+entry('أجر التركيب','fee','number',`step="0.01" min="0" required value="${d.fee/100}"`):'')+
       (row.kind==='issue'?input('رقم الشحنة','shipment',d.shipment):'')+(row.kind==='return'?input('سبب المرتجع','returnReason',d.reason):'')+area('سبب التعديل','reason','required'));
   }
-  if (action === 'issue') modal('صرف عهدة','issue',select('الفني','technician',lookup(state.technicians.filter(row=>row.active)))+productSelect()+qty()+entry('رقم الشحنة','shipment','text','required dir="ltr"'));
+  if (action === 'issue') {
+    const own = state.user.manages_stock;
+    const recipients = own ? state.technicians : state.technicians.filter(row=>row.active);
+    modal(own ? 'صرف من مستودعي' : 'صرف عهدة','issue',select('الفني المستلم','technician',lookup(recipients))+
+      productSelect(own ? ownedProducts() : products())+qty()+entry('رقم الشحنة','shipment','text','required dir="ltr"'));
+  }
   if (action === 'install') modal('تسجيل تركيب','install',chooseTech+select('المتجر','store',stores())+productSelect(ownedProducts())+qty()+
     price('fee',`أجر التركيب (${html(state.branches.find(row=>row.id===state.user.branch)?.currency)})`)+
     entry('رقم طلب سلة','order','text','dir="ltr"')+entry('جوال العميل','phone','tel','dir="ltr"')+
     `<small class="wide">رقم الطلب أو جوال العميل مطلوب.</small><label class="wide">صورة التركيب<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>`,'تسجيل');
   if (action === 'return') modal('طلب مرتجع','returns',chooseTech+productSelect(ownedProducts(false))+qty()+area('سبب الإرجاع','reason','required maxlength="500"'),'إرسال الطلب');
   if (action === 'approve-return') modal('تأكيد استلام المرتجع','returns/approve',`${hidden(id)}<p class="wide">بتأكيد الاستلام تنتقل القطع من عهدة الفني إلى مستودع الفرع.</p>`,'تأكيد الاستلام');
-  if (action === 'count') modal('تسجيل جرد','counts',select('المستودع','warehouse',lookup(state.warehouses))+productSelect(products(false))+qty('actual','الكمية الفعلية',0),'إرسال للاعتماد');
+  if (action === 'count') modal('تسجيل جرد','counts',select('المستودع','warehouse',lookup(state.warehouses),state.user.manages_stock ? state.warehouses[0]?.id : '')+productSelect(products(false))+qty('actual','الكمية الفعلية',0),'إرسال للاعتماد');
   if (['approve-count','reject-count'].includes(action)) {
     const approve = action === 'approve-count';
     modal(approve ? 'اعتماد الجرد' : 'رفض الجرد','counts/approve',`${hidden(id)}<input type="hidden" name="decision" value="${approve ? 'approve' : 'reject'}">
@@ -437,11 +449,13 @@ function formFor(action,id) {
     entry('اسم الدخول','login','text','required dir="ltr" autocomplete="off"')+select('الصلاحية','role',Object.entries(roles))+
     select('الفرع','branch',lookup(state.branches),'sa')+entry('المدينة (اختياري)','city')+entry('الجوال (اختياري)','phone','tel','dir="ltr"')+
     entry('كلمة المرور','password','password','required dir="ltr" autocomplete="new-password"')+
-    `<fieldset class="wide" data-technician-stores hidden><legend>متاجر الفني</legend><div class="checks">${state.stores.map(row=>`<label data-branch="${row.branch}"><input name="stores" type="checkbox" value="${row.id}" disabled>${html(row.name)}</label>`).join('')}</div></fieldset>`);
+    `<fieldset class="wide" data-technician-stores hidden><legend>متاجر الفني</legend><div class="checks">${state.stores.map(row=>`<label data-branch="${row.branch}"><input name="stores" type="checkbox" value="${row.id}" disabled>${html(row.name)}</label>`).join('')}</div></fieldset>`+
+    technicianWarehouseField(false,true));
   if (action === 'account-edit') {
     const account = state.accounts.find(row=>row.id===id);
     modal(`حساب ${html(account.name)}`,'accounts/edit',hidden(id)+entry('الاسم','name','text',`required value="${html(account.name)}"`)+entry('المدينة (اختياري)','city','text',`value="${html(account.city)}"`)+entry('الجوال (اختياري)','phone','tel',`dir="ltr" value="${html(account.phone)}"`)+select('الحالة','active',[['true','نشط'],['false','موقوف']],String(Boolean(account.active)))+
-      entry('كلمة مرور جديدة (اختياري)','password','password','autocomplete="new-password" dir="ltr"'));
+      entry('كلمة مرور جديدة (اختياري)','password','password','autocomplete="new-password" dir="ltr"')+
+      (account.role==='technician' ? technicianWarehouseField(account.manages_stock) : ''));
   }
   if (action === 'mapping') modal('ربط موقع مستودع مع أودو','odoo/map',
     select('المستودع في مِحور','warehouse',lookup(state.warehouses))+qty('location','رقم موقع المخزون في أودو'));
@@ -557,6 +571,9 @@ document.addEventListener('submit', async event => {
     if(path==='products/save'){const photo=data.get('imageFile'); delete values.imageFile; if(photo?.size) values.image=await encodeImage(photo);}
     if (path === 'accounts') values.stores = data.getAll('stores');
     if (path === 'accounts/edit') values.active = values.active === 'true';
+    if (['accounts','accounts/edit'].includes(path) && form.elements.managesStock) {
+      values.managesStock = data.has('managesStock');
+    }
     if (path === 'records/edit' && values.fee !== undefined) values.fee=Math.round(Number(values.fee)*100);
     if (path === 'install') {
       data.set('fee',Math.round(Number(values.fee)*100));
@@ -602,6 +619,8 @@ document.addEventListener('change', async event => {
   if (!form || !['branch','role'].includes(event.target.name)) return;
   const stores = form.querySelector('[data-technician-stores]');
   stores.hidden = form.elements.role.value !== 'technician';
+  const warehouse = form.querySelector('[data-technician-warehouse]');
+  warehouse.hidden = warehouse.disabled = stores.hidden;
   for (const checkbox of stores.querySelectorAll('[data-branch] input')) {
     checkbox.disabled = stores.hidden || checkbox.closest('[data-branch]').dataset.branch !== form.elements.branch.value;
     if (checkbox.disabled) checkbox.checked = false;
